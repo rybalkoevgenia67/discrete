@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Задача коммивояжёра — метод ветвей и границ</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#171717;font:15px/1.55 Arial,Helvetica,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:38px 24px 32px}
+header{padding-bottom:22px;border-bottom:1px solid #e5e5e5;margin-bottom:26px}
+h1{font-size:27px;font-weight:500;letter-spacing:-.5px;margin:0 0 7px}
+.subtitle{color:#666;font-size:14px}
+h2{font-size:17px;font-weight:600;margin:0 0 13px}
+section{margin:0 0 28px}
+.note{color:#666;font-size:13px;margin:8px 0 0}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+button{background:#fff;border:1px solid #cfcfcf;color:#222;border-radius:4px;padding:8px 12px;font:inherit;font-size:13px;cursor:pointer}
+button:hover{background:#f5f5f5}
+button.primary{background:#222;color:#fff;border-color:#222}
+button.primary:hover{background:#444}
+input,textarea{font:inherit;color:#171717;border:1px solid #d5d5d5;border-radius:3px;padding:7px;background:white}
+input:focus,textarea:focus{outline:1px solid #777}
+#size{width:75px}
+.matrix-wrap{overflow-x:auto;border:1px solid #e4e4e4;padding:12px}
+table{border-collapse:collapse}
+.matrix td{padding:3px}
+.matrix input{width:65px;text-align:center;padding:7px 4px}
+.matrix .diag{background:#f5f5f5;color:#999}
+textarea{display:block;width:100%;min-height:116px;resize:vertical;font:13px/1.5 Consolas,monospace}
+.small-label{font-size:13px;color:#555;display:block;margin:12px 0 6px}
+.result{border-top:1px solid #e5e5e5;padding-top:18px}
+.status{padding:10px 12px;border:1px solid #ddd;background:#fafafa;margin-bottom:14px}
+.answer{display:flex;flex-wrap:wrap;gap:26px;margin:16px 0}
+.answer div{min-width:130px}
+.answer span{display:block;color:#666;font-size:12px}
+.answer strong{font-size:21px;font-weight:500}
+.route{font-size:17px;letter-spacing:.2px;word-break:break-word}
+.steps{padding-left:22px;margin:10px 0}
+.steps li{padding:4px 0}
+.muted{color:#666}
+details{margin-top:14px;border-top:1px solid #eee;padding-top:12px}
+summary{cursor:pointer;font-size:14px}
+.log{max-height:330px;overflow:auto;font:12px/1.55 Consolas,monospace;white-space:pre-wrap;color:#444;margin-top:10px}
+footer{border-top:1px solid #e5e5e5;padding-top:14px;margin-top:36px;color:#777;font-size:12px}
+.error{color:#9b2525}
+@media(max-width:600px){main{padding:24px 14px}h1{font-size:23px}.matrix input{width:54px}.answer{gap:16px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Задача о коммивояжёре</h1>
+<div class="subtitle">Решение методом ветвей и границ</div>
+</header>
+
+<section>
+<h2>1. Матрица расстояний</h2>
+<div class="toolbar">
+<label for="size">Городов:</label>
+<input id="size" type="number" min="2" max="18" value="6">
+<button id="resize">Создать таблицу</button>
+<button id="example">Пример 15.1</button>
+</div>
+<div id="matrixWrap" class="matrix-wrap"><table class="matrix" id="matrix"></table></div>
+<p class="note">Строка — город отправления, столбец — город назначения. Диагональ не используется. Матрица может быть несимметричной. Все расстояния должны быть неотрицательными числами.</p>
+<label class="small-label" for="paste">Или вставьте матрицу текстом (строки разделяются переносами, числа — пробелами или табуляцией):</label>
+<textarea id="paste" placeholder="— 36 16 19 37 40&#10;36 — 20 23 28 36&#10;20 12 — 18 20 16&#10;..."></textarea>
+<div class="toolbar">
+<button id="loadText">Заполнить таблицу из текста</button>
+<button id="clear">Очистить</button>
+</div>
+</section>
+
+<section>
+<h2>2. Найти кратчайший замкнутый маршрут</h2>
+<div class="toolbar">
+<label for="start">Начальный город:</label>
+<select id="start" style="padding:7px;border:1px solid #d5d5d5;background:white;border-radius:3px"></select>
+<button class="primary" id="solve">Решить задачу</button>
+</div>
+<p class="note">Маршрут начинается и заканчивается в выбранном городе. Каждый город посещается ровно один раз.</p>
+</section>
+
+<section class="result" id="result" aria-live="polite">
+<h2>3. Результат</h2>
+<div class="muted">Заполните матрицу и нажмите «Решить задачу».</div>
+</section>
+
+<footer>Выполнила: Евгения Рыбалко, ПМ-32</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let n=6, lastSolution=null;
+const example=[
+[null,36,16,19,37,40],
+[36,null,20,23,28,36],
+[20,12,null,18,20,16],
+[32,24,18,null,20,38],
+[37,20,12,28,null,32],
+[22,17,18,30,40,null]
+];
+function buildMatrix(data){
+ n=data.length;$("size").value=n;
+ const table=$("matrix");table.innerHTML="";
+ const head=document.createElement("tr");head.innerHTML="<td></td>"+Array.from({length:n},(_,i)=>`<th style="font-weight:400;color:#666;padding:4px">${i+1}</th>`).join("");table.append(head);
+ for(let i=0;i<n;i++){
+  const tr=document.createElement("tr");tr.innerHTML=`<th style="font-weight:400;color:#666;padding:4px">${i+1}</th>`;
+  for(let j=0;j<n;j++){
+   const td=document.createElement("td");
+   if(i===j){td.innerHTML='<input class="diag" value="—" disabled aria-label="Диагональ">';}
+   else{const v=data?.[i]?.[j];td.innerHTML=`<input type="number" min="0" step="any" data-i="${i}" data-j="${j}" value="${v??""}" aria-label="Из ${i+1} в ${j+1}" placeholder="∞">`;}
+   tr.append(td);
+  }table.append(tr);
+ }
+ const sel=$("start"),old=Number(sel.value||0);sel.innerHTML=Array.from({length:n},(_,i)=>`<option value="${i}">Город ${i+1}</option>`).join("");sel.value=String(Math.min(old,n-1));
+}
+function readMatrix(){
+ const a=Array.from({length:n},()=>Array(n).fill(0));
+ document.querySelectorAll("#matrix input[data-i]").forEach(el=>{const v=el.value.trim();if(v==="")throw Error(`Не заполнено расстояние из города ${+el.dataset.i+1} в город ${+el.dataset.j+1}.`);const x=Number(v);if(!Number.isFinite(x)||x<0)throw Error("Расстояния должны быть неотрицательными числами.");a[+el.dataset.i][+el.dataset.j]=x;});
+ return a;
+}
+function solveTSP(a,start){
+ const N=a.length,full=(1<<N)-1,visited0=1<<start;
+ let best=Infinity,bestPath=null,expanded=0,pruned=0,logs=[];
+ const minOut=Array.from({length:N},(_,i)=>Math.min(...a[i].filter((_,j)=>j!==i)));
+ if(minOut.some(x=>!Number.isFinite(x)))throw Error("В матрице есть город без исходящих дорог.");
+ function lowerBound(path,mask,cost){
+  let bound=cost,cur=path[path.length-1];
+  let candidates=[];
+  for(let j=0;j<N;j++)if(!(mask&(1<<j)))candidates.push(j);
+  const options=[...candidates,start].filter((v,i,arr)=>v!==cur&&arr.indexOf(v)===i);
+  const fromCurrent=options.length?Math.min(...options.map(j=>a[cur][j])):a[cur][start];
+  if(!Number.isFinite(fromCurrent))return Infinity;
+  bound+=fromCurrent;
+  for(const i of candidates){
+   const dest=[...candidates.filter(j=>j!==i),start].filter(j=>j!==i);
+   if(!dest.length)return Infinity;
+   const m=Math.min(...dest.map(j=>a[i][j]));
+   if(!Number.isFinite(m))return Infinity;
+   bound+=m;
+  }
+  return bound;
+ }
+ function dfs(path,mask,cost){
+  expanded++;
+  const cur=path[path.length-1];
+  if(mask===full){
+   const total=cost+a[cur][start];
+   if(total<best){best=total;bestPath=[...path,start];logs.push(`Новый лучший маршрут: ${bestPath.map(x=>x+1).join(" → ")}; длина = ${total}.`);}
+   return;
+  }
+  const lb=lowerBound(path,mask,cost);
+  if(lb>=best-1e-10){pruned++;if(logs.length<500)logs.push(`Отсечение ветви ${path.map(x=>x+1).join(" → ")}: нижняя оценка ${Number.isFinite(lb)?lb.toFixed(2):"∞"} ≥ текущей границы ${best}.`);return;}
+  const next=[];for(let j=0;j<N;j++)if(!(mask&(1<<j)))next.push(j);
+  next.sort((x,y)=>a[cur][x]-a[cur][y]);
+  for(const j of next){
+   const nc=cost+a[cur][j];
+   if(nc>=best) {pruned++;continue;}
+   dfs([...path,j],mask|(1<<j),nc);
+  }
+ }
+ dfs([start],visited0,0);
+ return {best,bestPath,expanded,pruned,logs};
+}
+function solve(){
+ try{
+  const a=readMatrix(),start=Number($("start").value);
+  if(n>18)throw Error("Для точного поиска методом ветвей и границ в этой версии доступно до 18 городов. Для большего числа вычисления могут занимать слишком много времени.");
+  const s=solveTSP(a,start);lastSolution=s;
+  if(!s.bestPath){$("result").innerHTML='<h2>3. Результат</h2><p class="error">Не удалось построить замкнутый маршрут. Проверьте, что из каждого города есть путь к другим городам.</p>';return;}
+  const route=s.bestPath.map(x=>x+1).join(" → ");
+  $("result").innerHTML=`<h2>3. Результат</h2><div class="status">Оптимальный маршрут найден методом ветвей и границ.</div>
+  <div class="answer"><div><span>Минимальная длина</span><strong>${fmt(s.best)}</strong></div><div><span>Рассмотрено узлов</span><strong>${s.expanded}</strong></div><div><span>Отсечено ветвей</span><strong>${s.pruned}</strong></div></div>
+  <p class="muted" style="font-size:13px;margin-bottom:5px">Оптимальный маршрут</p><div class="route">${route}</div>
+  <details><summary>Показать ход решения и отсечённые ветви</summary>
+  <ol class="steps">
+  <li>Фиксируем начальный город ${start+1}.</li>
+  <li>Строим дерево возможных маршрутов: на каждом шаге добавляем ещё не посещённый город.</li>
+  <li>Для каждой частичной ветви вычисляем нижнюю оценку стоимости: уже пройденное расстояние плюс минимально возможные исходящие расстояния для текущего и оставшихся городов.</li>
+  <li>Если нижняя оценка не меньше длины уже найденного полного маршрута, ветвь отсекается: улучшить результат в ней невозможно.</li>
+  <li>Продолжаем поиск, пока не будут проверены все перспективные ветви. Лучший найденный цикл является оптимальным.</li>
+  </ol><div class="muted" style="font-size:12px">Журнал поиска</div><div class="log">${escapeHTML(s.logs.join("\n"))}${s.logs.length>=500?"\n… журнал сокращён":""}</div></details>`;
+ }catch(e){$("result").innerHTML=`<h2>3. Результат</h2><p class="error">${escapeHTML(e.message)}</p>`;}
+}
+function fmt(x){return Number(x.toFixed(6)).toString()}
+function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+$("resize").onclick=()=>{const v=Number($("size").value);if(!Number.isInteger(v)||v<2||v>18){alert("Укажите от 2 до 18 городов.");return;}buildMatrix(Array.from({length:v},(_,i)=>Array.from({length:v},(_,j)=>i===j?null:"")));};
+$("example").onclick=()=>{buildMatrix(example);$("paste").value="";$("result").innerHTML='<h2>3. Результат</h2><div class="muted">Пример 15.1 загружен. Нажмите «Решить задачу».</div>';};
+$("clear").onclick=()=>{buildMatrix(Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?null:"")));$("paste").value="";};
+$("loadText").onclick=()=>{try{const lines=$("paste").value.trim().split(/\n+/).map(x=>x.trim().split(/[;\s,]+/));const m=lines.map(row=>row.map(x=>/^[-—–]$/.test(x)?null:Number(x)));if(m.length<2||m.some(r=>r.length!==m.length))throw Error("Матрица должна быть квадратной: одинаковое число строк и столбцов.");if(m.some((r,i)=>r.some((v,j)=>i!==j&&(!Number.isFinite(v)||v<0))))throw Error("Проверьте числа: вне диагонали нужны неотрицательные расстояния.");buildMatrix(m);}catch(e){alert(e.message);}};
+$("solve").onclick=solve;
+buildMatrix(example);
+</script>
+</body>
+</html>
